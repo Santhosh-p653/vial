@@ -14,7 +14,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Rust",
     "Framework :: AsyncIO",
-    "License :: OSI Approved :: MIT License",
+    "License :: Other/Proprietary License",
 ]
 dependencies = [
     "uvicorn>=0.20.0",

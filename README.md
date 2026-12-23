@@ -163,8 +163,8 @@ class SessionMiddleware:
     async def __call__(self, request, call_next):
         ...
 
-app.add_middleware(SessionMiddleware, middleware_id="session")
-app.add_middleware(AuthMiddleware, middleware_id="auth")
+app.add_middleware(SessionMiddleware(), middleware_id="session")
+app.add_middleware(AuthMiddleware(), middleware_id="auth")
 ```
 
 The verification engine (V009, V010) checks that every declared dependency is
@@ -191,13 +191,16 @@ vial/
 │   └── cli/
 │       └── commands.py         # vial run / vial check
 │
-└── vial_verify/                # Rust crate — verification kernel
-    └── src/
-        ├── ir/                 # ApplicationIR, RouteIR, MiddlewareIR
-        ├── contracts/          # Prop, Obligation, extractor
-        ├── kernel/             # Trusted proof-checking kernel (~150 lines)
-        ├── discharge/          # Auto-discharger (not trusted)
-        └── diagnostics.rs      # VerificationResult output
+├── crates/
+│   └── vial_verify/            # Rust crate — verification kernel
+│       └── src/
+│           ├── ir/             # ApplicationIR, RouteIR, MiddlewareIR
+│           ├── contracts/      # Prop, Obligation, extractor
+│           ├── kernel/         # Trusted proof-checking kernel
+│           ├── discharge/      # Auto-discharger (not trusted)
+│           └── diagnostics.rs  # VerificationResult output
+│
+└── tests/                      # pytest suite
 ```
 
 ---
@@ -232,9 +235,22 @@ pytest
 # Run Rust tests
 cargo test -p vial_verify
 
-# Check a sample app without starting the server
-vial check examples/app.py
+# Check an app without starting the server
+vial check app.py
 ```
+
+---
+
+## Project Status
+
+Vial is in early development. The current state:
+
+- The Rust verification crate has not yet been compiled or tested.
+- Python tests that need the Rust kernel are skipped until the extension is
+  built with `maturin develop`.
+- Until the extension is built, `app.build()`, `vial run`, and `vial check`
+  stop with an error asking you to build it.
+- The ASGI test suite (`tests/test_asgi.py`) has an open hang under investigation.
 
 ---
 
@@ -261,7 +277,7 @@ The verification guarantee rests on a small, documented set of components:
 
 | Component | Trusted for |
 |-----------|------------|
-| `kernel/checker.rs` (~150 lines) | Correct proof-term/proposition matching |
+| `kernel/checker.rs` | Correct proof-term/proposition matching |
 | `SUPPORTED_METHODS` constant | Correct enumeration of valid HTTP methods |
 | Rust standard library + serde_json | Correct JSON deserialization |
 | PyO3 | Correct string passing across the Python/Rust boundary |
@@ -277,4 +293,29 @@ Full details: [ARCHITECTURE.md §15](ARCHITECTURE.md#15-trusted-computing-base).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Vial is released under the **Vial Source-Available License v1.0**. It is
+source-available, not an OSI-approved open-source license. The full terms are in
+[LICENSE](LICENSE). In summary:
+
+| Use | Allowed | Condition |
+|-----|---------|-----------|
+| Viewing and studying the source code and documentation | Free | Attribution |
+| Educational use by students, teachers, and institutions | Free | Attribution |
+| Academic and independent research | Free | Attribution and citation |
+| Non-commercial open-source development and derivative works | Free | Attribution; derivatives stay under this license |
+| Industrial migration, production deployment, or any other commercial use | Paid | Requires a signed Commercial License |
+
+Every use, free or paid, must keep the copyright notice and include this
+acknowledgement:
+
+```
+This product includes Vial, developed by Santhosh-p653.
+Original source: https://github.com/Santhosh-p653/vial
+```
+
+Commercial use without a Commercial License, or any use without attribution,
+is copyright infringement. The copyright holder reserves the right to take
+legal action against the individual or organization responsible.
+
+To request a Commercial License, contact the author through
+[the repository](https://github.com/Santhosh-p653/vial).

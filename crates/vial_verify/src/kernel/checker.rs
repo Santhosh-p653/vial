@@ -111,32 +111,52 @@ pub fn check(term: &ProofTerm, prop: &Prop) -> CheckResult {
                     "path '{}' does not start with '/'", term_path
                 ));
             }
-            // Validate each segment
+            // Validate each segment and verify the segments reconstruct term_path exactly.
+            // Without reconstruction, an untrusted discharger could pass an empty segment
+            // list for a malformed path such as "//users" or "/users/{bad-name}".
+            let mut reconstructed = if segments.is_empty() {
+                "/".to_string()
+            } else {
+                String::with_capacity(term_path.len())
+            };
             for seg in segments {
                 match &seg.kind {
                     SegmentKind::Literal => {
                         if seg.raw.is_empty() {
-                            return CheckResult::Invalid(
-                                "empty literal segment in path".to_string()
-                            );
+                            return CheckResult::Invalid(format!(
+                                "path '{}' contains an empty segment (consecutive or trailing '/')",
+                                term_path
+                            ));
                         }
                         if !seg.raw.chars().all(|c| {
                             c.is_alphanumeric() || c == '-' || c == '_' || c == '.'
                         }) {
                             return CheckResult::Invalid(format!(
-                                "literal segment '{}' contains invalid characters", seg.raw
+                                "literal segment '{}' in path '{}' contains invalid characters; \
+                                 use only letters, digits, '-', '_', or '.'",
+                                seg.raw, term_path
                             ));
                         }
                     }
                     SegmentKind::Parameter { name } => {
                         if name.is_empty() {
-                            return CheckResult::Invalid(
-                                "path parameter has empty name".to_string()
-                            );
-                        }
-                        if !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
                             return CheckResult::Invalid(format!(
-                                "parameter name '{}' contains invalid characters", name
+                                "path '{}' contains an empty parameter '{{}}'; \
+                                 give the parameter a valid identifier name like '{{id}}'",
+                                term_path
+                            ));
+                        }
+                        let mut chars = name.chars();
+                        let valid_start = chars
+                            .next()
+                            .map(|c| c.is_ascii_alphabetic() || c == '_')
+                            .unwrap_or(false);
+                        let valid_rest = chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
+                        if !valid_start || !valid_rest {
+                            return CheckResult::Invalid(format!(
+                                "parameter name '{}' in path '{}' is not a valid identifier; \
+                                 use letters, digits, and '_' starting with a letter or '_'",
+                                name, term_path
                             ));
                         }
                         let expected_raw = format!("{{{}}}", name);
@@ -148,6 +168,17 @@ pub fn check(term: &ProofTerm, prop: &Prop) -> CheckResult {
                         }
                     }
                 }
+                if !segments.is_empty() {
+                    reconstructed.push('/');
+                    reconstructed.push_str(&seg.raw);
+                }
+            }
+            if reconstructed != *term_path {
+                return CheckResult::Invalid(format!(
+                    "path '{}' is invalid: segments reconstruct '{}' instead of '{}'. \
+                     Check for consecutive slashes ('//'), trailing slashes, or malformed '{{name}}' syntax.",
+                    term_path, reconstructed, term_path
+                ));
             }
             CheckResult::Valid
         }
@@ -215,7 +246,7 @@ pub fn check(term: &ProofTerm, prop: &Prop) -> CheckResult {
             }
         }
 
-        // ── V005/V007: Handler params ⊆ path params ─────────────────────────
+        // ── V005: Handler params ⊆ path params (WARNING severity) ───────────
         (
             ProofTerm::SetIsSubset { subset, superset },
             Prop::HandlerParamsSubsetOfPathParams { handler_params, path_params, .. },
@@ -233,12 +264,13 @@ pub fn check(term: &ProofTerm, prop: &Prop) -> CheckResult {
             if extra.is_empty() {
                 CheckResult::Valid
             } else {
-                // Extra handler params not covered by path params — not necessarily
-                // an error (they may be query params), so we return Valid to let the
-                // severity (Warning for V005) determine the outcome.
-                // The discharger deliberately passes all handler params here;
-                // extra ones produce a warning diagnostic, not a failed proof.
-                CheckResult::Valid
+                // Returning Invalid with Warning severity lets verified_build remain true
+                // while surfacing the extra parameter(s) and incrementing summary.warnings.
+                CheckResult::Invalid(format!(
+                    "handler parameter(s) {:?} are not declared in the path pattern; \
+                     confirm they are intended as query parameters or add them to the route path",
+                    extra
+                ))
             }
         }
 
@@ -270,7 +302,8 @@ pub fn check(term: &ProofTerm, prop: &Prop) -> CheckResult {
                 CheckResult::Valid
             } else {
                 CheckResult::Invalid(format!(
-                    "middleware '{}' does not have a __call__ method", prop_id
+                    "middleware '{}' does not implement a callable __call__(request, call_next) method",
+                    prop_id
                 ))
             }
         }
@@ -493,6 +526,55 @@ mod tests {
         };
         let prop = Prop::PathIsValid { path: "/{id-bad}".to_string() };
         assert!(check(&term, &prop).is_invalid());
+    }
+
+    #[test]
+    fn v003_rejects_empty_segments_for_non_root_path() {
+        // Soundness check: untrusted discharger must not spoof V003 with empty segments.
+        let term = ProofTerm::PathSegmentsValid {
+            path: "//users".to_string(),
+            segments: vec![],
+        };
+        let prop = Prop::PathIsValid { path: "//users".to_string() };
+        assert!(check(&term, &prop).is_invalid());
+    }
+
+    #[test]
+    fn v003_rejects_partial_segments_for_bad_path() {
+        let term = ProofTerm::PathSegmentsValid {
+            path: "/users/{bad-name}".to_string(),
+            segments: vec![SegmentCheck::literal("users")],
+        };
+        let prop = Prop::PathIsValid { path: "/users/{bad-name}".to_string() };
+        assert!(check(&term, &prop).is_invalid());
+    }
+
+    #[test]
+    fn v003_rejects_param_starting_with_digit() {
+        let term = ProofTerm::PathSegmentsValid {
+            path: "/{123id}".to_string(),
+            segments: vec![SegmentCheck::parameter("{123id}", "123id")],
+        };
+        let prop = Prop::PathIsValid { path: "/{123id}".to_string() };
+        assert!(check(&term, &prop).is_invalid());
+    }
+
+    #[test]
+    fn v005_reports_extra_handler_params() {
+        let term = ProofTerm::SetIsSubset {
+            subset: vec!["page".to_string()],
+            superset: vec![],
+        };
+        let prop = Prop::HandlerParamsSubsetOfPathParams {
+            route: "GET /items".to_string(),
+            handler_params: vec!["page".to_string()],
+            path_params: vec![],
+        };
+        let res = check(&term, &prop);
+        assert!(res.is_invalid());
+        if let CheckResult::Invalid(msg) = res {
+            assert!(msg.contains("page"));
+        }
     }
 
     // ── V001 tests ────────────────────────────────────────────────────────────

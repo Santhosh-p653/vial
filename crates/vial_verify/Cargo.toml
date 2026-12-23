@@ -2,6 +2,11 @@
 name = "vial_verify"
 version = "0.1.0"
 edition = "2021"
+description = "Rust verification proof kernel for the Vial web microframework"
+license-file = "../../LICENSE"
+repository = "https://github.com/Santhosh-p653/vial"
+homepage = "https://github.com/Santhosh-p653/vial"
+readme = "../../README.md"
 
 [lib]
 name = "vial_verify"

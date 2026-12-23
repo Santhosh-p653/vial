@@ -1,0 +1,61 @@
+name: Commercial License Request
+description: Request a paid Commercial License for using Vial in production, enterprise, SaaS, or consulting work
+title: "[Commercial License] <Organization / Project>"
+labels: ["licensing"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for your interest in **Vial**!
+        Under the [Vial Source-Available License v1.0](https://github.com/Santhosh-p653/vial/blob/main/LICENSE),
+        viewing, education, research, personal evaluation, and non-commercial public development are free with attribution.
+        Any **Commercial Purpose** (production deployment, enterprise migration, SaaS, paid consulting, etc.) requires a signed Commercial License.
+
+        > Note: Do not share confidential financial or legal details in a public issue—provide just enough context to start the conversation.
+
+  - type: input
+    id: organization
+    attributes:
+      label: Organization / Company Name
+      placeholder: Acme Corp
+    validations:
+      required: true
+
+  - type: input
+    id: contact
+    attributes:
+      label: Contact Email or Preferred Private Channel
+      placeholder: licensing@example.com
+    validations:
+      required: true
+
+  - type: dropdown
+    id: use_case
+    attributes:
+      label: Intended Commercial Use
+      options:
+        - Production deployment (internal or customer-facing)
+        - Migration / integration into an existing business system
+        - Hosted service / SaaS / managed product
+        - Paid consulting, support, or client development
+        - Redistribution / derivative commercial product
+        - Unsure — requesting a written determination (§11.4)
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Brief Description of Use Case
+      description: Share high-level scope (team size, approximate deployment scale, timeline).
+      placeholder: We plan to evaluate and deploy Vial for an internal verification-critical API service...
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: attribution
+    attributes:
+      label: Attribution Acknowledgement
+      options:
+        - label: I understand attribution requirements (§3) apply unless waived in writing in the Commercial License (§4.4).
+          required: true

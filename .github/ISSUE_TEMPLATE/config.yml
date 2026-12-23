@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: License & Usage Terms
+    url: https://github.com/Santhosh-p653/vial/blob/main/LICENSE
+    about: Review the Vial Source-Available License v1.0 before filing a licensing request.

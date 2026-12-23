@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
-import json
 import os
 import sys
 from pathlib import Path
@@ -95,6 +94,8 @@ def _status_icon(proof_status: str, severity: str) -> str:
     if proof_status == "AssumedByMetadata":
         return _c(_YELLOW, "~")
     if proof_status == "Failed":
+        if severity == "WARNING":
+            return _c(_YELLOW, "⚠")
         return _c(_RED, "✗")
     return _c(_DIM, "?")
 
@@ -107,20 +108,41 @@ def _print_check_report(diagnostics: list[Any], verified: bool) -> None:
     print()
 
     failures = []
+    warnings_list = []
     for d in diagnostics:
         icon = _status_icon(d.proof_status, d.severity)
-        label = f"{d.rule_id:<6} {d.id:<50} {d.proof_status}"
+        status_text = (
+            "WARNING" if d.proof_status == "Failed" and d.severity == "WARNING"
+            else d.proof_status
+        )
+        label = f"{d.rule_id:<6} {d.id:<50} {status_text}"
         if d.proof_status == "AssumedByMetadata":
             detail = d.detail or "trusted from metadata"
             label += f" ({detail})"
         print(f"  {icon} {label}")
-        if d.proof_status == "Failed" and d.severity == "ERROR":
-            failures.append(d)
+        if d.proof_status == "Failed":
+            if d.severity == "ERROR":
+                failures.append(d)
+            elif d.severity == "WARNING":
+                warnings_list.append(d)
 
     if failures:
         print()
+        print(_c(_RED, _c(_BOLD, "  Errors:")))
         for d in failures:
-            print(_c(_RED, f"  Rule:        {d.rule_id} — {d.description[:60]}"))
+            print(_c(_RED, f"  Rule:        {d.rule_id} — {d.description}"))
+            print(f"  Source:      {d.source}")
+            if d.detail:
+                print(f"  Detail:      {d.detail}")
+            if d.suggestion:
+                print(f"  Suggestion:  {d.suggestion}")
+            print()
+
+    if warnings_list:
+        print()
+        print(_c(_YELLOW, _c(_BOLD, "  Warnings:")))
+        for d in warnings_list:
+            print(_c(_YELLOW, f"  Rule:        {d.rule_id} — {d.description}"))
             print(f"  Source:      {d.source}")
             if d.detail:
                 print(f"  Detail:      {d.detail}")
@@ -131,18 +153,21 @@ def _print_check_report(diagnostics: list[Any], verified: bool) -> None:
     # Summary line
     proven = sum(1 for d in diagnostics if d.proof_status == "Proven")
     assumed = sum(1 for d in diagnostics if d.proof_status == "AssumedByMetadata")
-    failed = sum(1 for d in diagnostics if d.proof_status == "Failed")
+    warn_count = len(warnings_list)
+    err_count = len(failures)
     total = len(diagnostics)
 
     print(
         f"  Summary: {total} obligation(s) — "
         f"{_c(_GREEN, str(proven) + ' proven')}, "
         f"{_c(_YELLOW, str(assumed) + ' assumed')}, "
-        f"{_c(_RED, str(failed) + ' FAILED') if failed else str(failed) + ' failed'}"
+        f"{_c(_YELLOW, str(warn_count) + ' warning(s)') if warn_count else '0 warnings'}, "
+        f"{_c(_RED, str(err_count) + ' FAILED') if err_count else '0 failed'}"
     )
     print()
     if verified:
-        print(_c(_GREEN, _c(_BOLD, "  Build: VERIFIED ✓")))
+        suffix = " (with warnings)" if warn_count else ""
+        print(_c(_GREEN, _c(_BOLD, f"  Build: VERIFIED ✓{suffix}")))
     else:
         print(_c(_RED, _c(_BOLD, "  Build: NOT VERIFIED ✗")))
     print()
@@ -160,15 +185,18 @@ def cmd_run(args: argparse.Namespace) -> None:
     module = _load_module(args.file)
     app = _find_vial_app(module)
 
-    from vial.core.application import VerificationError
+    from vial.core.exceptions import VerificationError, VialError
 
     try:
         app.build()
     except VerificationError as exc:
-        print(_c(_RED, "\nVerification failed — server will not start.\n"), file=sys.stderr)
-        _print_check_report(exc.diagnostics, verified=False)
+        if exc.diagnostics:
+            print(_c(_RED, "\nVerification failed — server will not start.\n"), file=sys.stderr)
+            _print_check_report(exc.diagnostics, verified=False)
+        else:
+            print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
-    except RuntimeError as exc:
+    except (VialError, RuntimeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
 
@@ -195,8 +223,8 @@ def cmd_check(args: argparse.Namespace) -> None:
     module = _load_module(args.file)
     app = _find_vial_app(module)
 
-    from vial.core.application import VerificationError
-    from vial.verification.bridge import build_application_ir, run_verification
+    from vial.core.exceptions import VerificationError, VialError
+    from vial.verification.bridge import run_verification
 
     try:
         # Run verification without starting the server
@@ -204,7 +232,7 @@ def cmd_check(args: argparse.Namespace) -> None:
             routes=app.registry.all_routes(),
             middleware=app.middleware_stack,
         )
-    except RuntimeError as exc:
+    except (VerificationError, VialError, RuntimeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
 
@@ -223,6 +251,10 @@ def cmd_check(args: argparse.Namespace) -> None:
 
 def main() -> None:
     """Main CLI entry point, registered as `vial` in pyproject.toml."""
+    from vial.core.exceptions import install_cli_error_hooks
+
+    install_cli_error_hooks()
+
     parser = argparse.ArgumentParser(
         prog="vial",
         description="Vial — verification-oriented Python web framework",

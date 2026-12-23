@@ -8,6 +8,9 @@ pub use route::RouteIR;
 pub use handler::HandlerIR;
 pub use middleware::MiddlewareIR;
 
+/// Expected ApplicationIR / VerificationResult schema version.
+pub const SCHEMA_VERSION: &str = "1";
+
 /// The complete serialized description of a Vial application.
 /// Received from Python as JSON, never modified during verification.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -20,6 +23,18 @@ pub struct ApplicationIR {
 impl ApplicationIR {
     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(json)
+    }
+
+    /// Reject unsupported schema versions before running verification.
+    pub fn validate_schema(&self) -> Result<(), String> {
+        if self.schema_version != SCHEMA_VERSION {
+            return Err(format!(
+                "Unsupported ApplicationIR schema_version '{}'; expected '{}'. \
+                 Rebuild the vial_verify Rust extension with `maturin develop` so Python and Rust versions match.",
+                self.schema_version, SCHEMA_VERSION
+            ));
+        }
+        Ok(())
     }
 }
 

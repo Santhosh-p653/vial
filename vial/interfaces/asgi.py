@@ -19,6 +19,7 @@ import asyncio
 import inspect
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
+from vial.core.exceptions import HandlerReturnError, format_exception_response
 from vial.core.request import Request
 from vial.core.response import Response, TextResponse
 
@@ -78,7 +79,7 @@ class ASGIApp:
         try:
             return await pipeline(request)
         except Exception as exc:  # noqa: BLE001
-            return TextResponse(f"Internal Server Error: {exc}", status=500)
+            return format_exception_response(exc)
 
     def _find_any_method_match(self, path: str) -> tuple[Any, dict | None]:
         """
@@ -116,11 +117,7 @@ def _make_endpoint(route: "RouteRecord") -> Handler:
             )
 
         if not isinstance(result, Response):
-            raise TypeError(
-                f"Handler '{route.handler_name}' returned {type(result).__name__!r}; "
-                f"expected a Response instance. "
-                f"Use JSONResponse(...) or TextResponse(...)."
-            )
+            raise HandlerReturnError(route.handler_name, type(result).__name__)
         return result
 
     return endpoint

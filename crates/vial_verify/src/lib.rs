@@ -28,11 +28,13 @@ use diagnostics::build_result;
 /// Raises `ValueError` if the input JSON is malformed.
 #[pyfunction]
 pub fn verify(app_ir_json: &str) -> PyResult<String> {
-    // Step 1: Deserialize
+    // Step 1: Deserialize & check schema version
     let ir: ApplicationIR = ApplicationIR::from_json(app_ir_json)
         .map_err(|e| PyValueError::new_err(format!(
             "Invalid ApplicationIR JSON: {}", e
         )))?;
+    ir.validate_schema()
+        .map_err(PyValueError::new_err)?;
 
     // Steps 2–5: Pipeline
     let result = run_verification(ir);
@@ -54,7 +56,7 @@ pub fn run_verification(ir: ApplicationIR) -> diagnostics::VerificationResult {
 
 /// Python module declaration.
 #[pymodule]
-fn vial_verify(_py: Python<'_>, m: &PyModule) -> PyResult<()> {
+fn vial_verify(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(verify, m)?)?;
     Ok(())
 }
@@ -144,8 +146,8 @@ mod tests {
             "schema_version": "1",
             "routes": [],
             "middleware": [
-                { "id": "auth", "dependencies": ["session"] },
-                { "id": "session", "dependencies": [] }
+                { "id": "auth", "dependencies": ["session"], "has_call": true },
+                { "id": "session", "dependencies": [], "has_call": true }
             ]
         }"#
     }
@@ -155,8 +157,18 @@ mod tests {
             "schema_version": "1",
             "routes": [],
             "middleware": [
-                { "id": "session", "dependencies": [] },
-                { "id": "auth", "dependencies": ["session"] }
+                { "id": "session", "dependencies": [], "has_call": true },
+                { "id": "auth", "dependencies": ["session"], "has_call": true }
+            ]
+        }"#
+    }
+
+    fn middleware_missing_call_json() -> &'static str {
+        r#"{
+            "schema_version": "1",
+            "routes": [],
+            "middleware": [
+                { "id": "broken", "dependencies": [], "has_call": false }
             ]
         }"#
     }
@@ -279,5 +291,48 @@ mod tests {
     fn from_json_error_produces_clear_message() {
         let result = ApplicationIR::from_json("{{bad json}}");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn schema_version_mismatch_is_rejected() {
+        let json = r#"{"schema_version": "99", "routes": [], "middleware": []}"#;
+        let ir = ApplicationIR::from_json(json).unwrap();
+        let err = ir.validate_schema().unwrap_err();
+        assert!(err.contains("99"));
+        assert!(err.contains("expected '1'"));
+    }
+
+    #[test]
+    fn middleware_missing_call_fails_v008() {
+        let ir = ApplicationIR::from_json(middleware_missing_call_json()).unwrap();
+        let result = run_verification(ir);
+        assert!(!result.verified_build);
+        assert!(
+            result.diagnostics.iter().any(|d| d.rule_id == "V008" && d.proof_status == "Failed")
+        );
+    }
+
+    #[test]
+    fn extra_handler_param_produces_warning_not_error() {
+        let json = r#"{
+            "schema_version": "1",
+            "routes": [{
+                "method": "GET",
+                "path": "/items",
+                "path_params": [],
+                "handler_params": ["page"],
+                "handler_name": "list_items",
+                "is_async": false
+            }],
+            "middleware": []
+        }"#;
+        let ir = ApplicationIR::from_json(json).unwrap();
+        let result = run_verification(ir);
+        assert!(result.verified_build, "V005 warning must not fail the build");
+        assert_eq!(result.summary.warnings, 1);
+        let v005 = result.diagnostics.iter().find(|d| d.rule_id == "V005").unwrap();
+        assert_eq!(v005.severity, "WARNING");
+        assert_eq!(v005.proof_status, "Failed");
+        assert!(v005.detail.as_deref().unwrap_or("").contains("page"));
     }
 }

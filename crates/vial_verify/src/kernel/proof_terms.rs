@@ -113,6 +113,10 @@ pub fn parse_path_segments(path: &str) -> Option<Vec<SegmentCheck>> {
         return None;
     }
 
+    if path == "/" {
+        return Some(Vec::new());
+    }
+
     let mut segments = Vec::new();
 
     // Split on '/' and process each part (skip the leading empty from first '/')
@@ -126,10 +130,12 @@ pub fn parse_path_segments(path: &str) -> Option<Vec<SegmentCheck>> {
                 return None;
             }
             let name = &part[1..part.len() - 1];
-            if name.is_empty() {
-                return None;
-            }
-            if !name.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            let mut chars = name.chars();
+            let valid_start = chars
+                .next()
+                .map(|c| c.is_ascii_alphabetic() || c == '_')
+                .unwrap_or(false);
+            if !valid_start || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
                 return None;
             }
             segments.push(SegmentCheck::parameter(part, name));

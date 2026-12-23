@@ -1,0 +1,38 @@
+name: Bug Report
+description: Report a bug in Vial's Python framework, CLI, or Rust verification kernel
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal Reproduction
+      description: Paste a minimal `app.py` snippet and the command you ran (`vial check`, `vial run`, `pytest`, etc.).
+      render: python
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Diagnostic / Error Output
+      description: Include the full output of `vial check` or traceback.
+      render: text
+    validations:
+      required: false
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "OS, Python version, Rust version, Vial version (e.g., Linux, Python 3.12, rustc 1.94, vial 0.1.0)"
+    validations:
+      required: true

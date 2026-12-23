@@ -14,25 +14,13 @@ import inspect
 from functools import wraps
 from typing import Any, Callable
 
+from vial.core.exceptions import (
+    ConfigurationError,
+    VerificationError,
+    emit_verification_warnings,
+)
 from vial.core.routing import RouteRecord, RouteRegistry, make_route_record
 from vial.core.response import Response
-
-
-class VerificationError(Exception):
-    """
-    Raised by app.build() when the Rust verification kernel reports
-    one or more ERROR-severity failed obligations.
-
-    Carries the full list of Diagnostic objects from the verification report.
-    """
-
-    def __init__(self, diagnostics: list[Any]) -> None:
-        self.diagnostics = diagnostics
-        failed = [d for d in diagnostics if d.proof_status == "Failed" and d.severity == "ERROR"]
-        lines = [f"  [{d.rule_id}] {d.source}: {d.description}" for d in failed]
-        super().__init__(
-            f"Vial verification failed with {len(failed)} error(s):\n" + "\n".join(lines)
-        )
 
 
 class MiddlewareRecord:
@@ -171,6 +159,8 @@ class Vial:
         if failed_errors:
             raise VerificationError(self._diagnostics)
 
+        emit_verification_warnings(self._diagnostics)
+
         self._verified = True
         self._asgi_app = ASGIApp(self)
         return self
@@ -180,12 +170,12 @@ class Vial:
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
         """
         ASGI entry point. Delegates to the internal ASGIApp after build().
-        Raises RuntimeError if build() has not been called.
+        Raises ConfigurationError (subclass of RuntimeError) if build() has not been called.
         """
         if not self._verified or self._asgi_app is None:
-            raise RuntimeError(
-                "app.build() must be called before the ASGI server starts. "
-                "Run `vial run app.py` or call app.build() explicitly."
+            raise ConfigurationError(
+                "app.build() must be called before the ASGI server starts.",
+                suggestion="Run `vial run app.py` or call `app.build()` explicitly.",
             )
         await self._asgi_app(scope, receive, send)
 

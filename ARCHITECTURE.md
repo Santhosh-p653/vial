@@ -243,6 +243,7 @@ pub struct RouteIR {
 pub struct MiddlewareIR {
     pub id: String,
     pub dependencies: Vec<String>,
+    pub has_call: bool,
 }
 ```
 
@@ -524,7 +525,7 @@ pub enum ObligationStatus {
 | V004 | `path-params-in-handler-{METHOD}-{path}` | `PathParamsSubsetOfHandler` | ERROR |
 | V005 | `handler-params-known-{METHOD}-{path}` | `HandlerParamsSubsetOfPathParams` | WARNING |
 | V006 | `handler-callable-{METHOD}-{path}` | `HandlerIsCallable` | ERROR |
-| V007 | `handler-sig-covered-{METHOD}-{path}` | `HandlerParamsSubsetOfPathParams` (strict) | ERROR |
+| V007 | `handler-sig-covered-{METHOD}-{path}` | Deferred past V1 (covered by V005 warning) | — |
 | V008 | `mw-interface-{id}` | `MiddlewareImplementsInterface` | ERROR |
 | V009 | `dep-registered-{id}-{dep}` | `DependencyIsRegistered` | ERROR |
 | V010 | `dep-order-{before}-{after}` | `OrderingRespectsDependency` | ERROR |
@@ -617,7 +618,8 @@ def run_verification(routes: list[RouteRecord],
   "middleware": [
     {
       "id": "auth",
-      "dependencies": []
+      "dependencies": [],
+      "has_call": true
     }
   ]
 }
@@ -629,24 +631,24 @@ def run_verification(routes: list[RouteRecord],
 {
   "schema_version": "1",
   "verified_build": false,
-  "obligations": [
+  "diagnostics": [
     {
       "id": "route-unique-GET-/users/{id}",
       "rule_id": "V001",
       "source": "GET /users/{id}",
       "severity": "ERROR",
       "proof_status": "Failed",
-      "description": "Duplicate route registration for GET /users/{id}.",
-      "suggestion": "Remove or rename one of the conflicting handlers.",
-      "proof_term_repr": null,
-      "check_result_detail": "proof term shape does not match proposition"
+      "description": "Route identity (GET, /users/{id}) must be unique across the registry.",
+      "suggestion": "Remove or rename one of the conflicting route handlers.",
+      "detail": "duplicate route identity: (GET, /users/{id})"
     }
   ],
   "summary": {
     "total": 12,
-    "discharged_proven": 10,
-    "discharged_assumed": 1,
-    "failed": 1
+    "proven": 10,
+    "assumed": 1,
+    "failed": 1,
+    "warnings": 0
   }
 }
 ```
@@ -771,7 +773,7 @@ Vial provides two commands, implemented with `argparse`. No third-party CLI fram
 1. Import the Python module at `<file>`.
 2. Locate the `Vial` instance (by scanning module globals for `isinstance(obj, Vial)`).
 3. Call `app.build()`. If verification fails, print diagnostics and exit 1.
-4. Call `uvicorn.run(app.asgi, host=host, port=port)`.
+4. Call `uvicorn.run(app, host=host, port=port)`.
 
 ### `vial check <file>`
 

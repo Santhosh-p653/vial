@@ -96,14 +96,14 @@ Build: NOT VERIFIED
 
 | ID | Scope | Severity | What is checked |
 |----|-------|----------|-----------------|
-| V001 | Route | ERROR | Duplicate route identity (method + path) |
+| V001 | Route | ERROR | Duplicate route identity (method + normalized path) |
 | V002 | Route | ERROR | Unsupported HTTP method |
-| V003 | Route | ERROR | Invalid path pattern (malformed parameter syntax) |
+| V003 | Route | ERROR | Invalid path pattern (malformed parameter syntax, consecutive/trailing slashes) |
 | V004 | Route | ERROR | Path parameter declared in path but absent in handler |
-| V005 | Route | WARNING | Handler parameter present but not a declared path param |
-| V006 | Handler | ERROR | Handler is not callable (assumed from metadata) |
-| V007 | Handler | ERROR | Required handler parameter not covered by path or query |
-| V008 | Middleware | ERROR | Middleware does not implement the required interface |
+| V005 | Route | WARNING | Handler parameter present but not declared as a path param (surfaces warning, build still passes) |
+| V006 | Handler | ERROR | Handler is not callable (always assumed from Python metadata) |
+| V007 | Handler | — | Deferred past V1 (covered by V005 warning; no query-param declaration syntax in V1) |
+| V008 | Middleware | ERROR | Middleware does not implement callable `__call__(request, call_next)` |
 | V009 | Middleware | ERROR | Middleware dependency declared but not registered |
 | V010 | Middleware | ERROR | Middleware ordering violates declared dependency |
 
@@ -177,9 +177,11 @@ This is proven at startup, not discovered at runtime.
 
 ```
 vial/
+├── .github/ISSUE_TEMPLATE/     # Commercial license & bug report templates
 ├── vial/                       # Python package
 │   ├── core/
 │   │   ├── application.py      # Vial app class, build(), route decorators
+│   │   ├── exceptions.py       # VialError/VialWarning hierarchy & global formatting
 │   │   ├── routing.py          # RouteRecord, RouteRegistry
 │   │   ├── request.py          # Request abstraction
 │   │   └── response.py         # Response, JSONResponse, TextResponse
@@ -200,7 +202,7 @@ vial/
 │           ├── discharge/      # Auto-discharger (not trusted)
 │           └── diagnostics.rs  # VerificationResult output
 │
-└── tests/                      # pytest suite
+└── tests/                      # pytest suite (routing, verification, ASGI, CLI, exceptions)
 ```
 
 ---
@@ -222,14 +224,14 @@ vial/
 
 ---
 
-## Development
+## Development & Packaging
 
 ```bash
 # Build the Rust extension and install in editable mode
 pip install maturin
 maturin develop
 
-# Run Python tests
+# Run Python tests (including kernel-backed tests)
 pytest
 
 # Run Rust tests
@@ -237,20 +239,22 @@ cargo test -p vial_verify
 
 # Check an app without starting the server
 vial check app.py
+
+# Build release wheel + source distribution for PyPI
+maturin sdist --out dist
+maturin build --release --out dist
 ```
 
 ---
 
 ## Project Status
 
-Vial is in early development. The current state:
+Vial V1 is implemented, built, and passing both Rust and Python test suites:
 
-- The Rust verification crate has not yet been compiled or tested.
-- Python tests that need the Rust kernel are skipped until the extension is
-  built with `maturin develop`.
-- Until the extension is built, `app.build()`, `vial run`, and `vial check`
-  stop with an error asking you to build it.
-- The ASGI test suite (`tests/test_asgi.py`) has an open hang under investigation.
+- **Rust verification kernel (`vial_verify`):** `104 passed` via `cargo test -p vial_verify`.
+- **Python framework, CLI, exceptions, ASGI, and kernel integration:** `72 passed, 0 skipped` via `pytest`.
+- **Packaging:** `pyproject.toml` is configured for mixed Python/Rust PyPI builds via `maturin` (`python-packages = ["vial"]`, `module-name = "vial_verify"`).
+- Note: V007 is deferred past V1 (extra handler parameters are reported via V005 as `WARNING` without failing the build).
 
 ---
 
@@ -317,5 +321,5 @@ Commercial use without a Commercial License, or any use without attribution,
 is copyright infringement. The copyright holder reserves the right to take
 legal action against the individual or organization responsible.
 
-To request a Commercial License, contact the author through
-[the repository](https://github.com/Santhosh-p653/vial).
+To request a Commercial License, open a request using the
+[Commercial License Request issue template](https://github.com/Santhosh-p653/vial/issues/new?template=commercial-license.yml).

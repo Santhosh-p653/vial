@@ -71,13 +71,29 @@ class VerificationReport:
     summary: VerificationSummary
 
 
+EXPECTED_SCHEMA_VERSION = "1"
+
+
+def _validate_schema_version(data: dict[str, Any]) -> None:
+    """Ensure the VerificationResult schema version matches what Python expects."""
+    if "schema_version" not in data:
+        return
+    actual = data["schema_version"]
+    if str(actual) != EXPECTED_SCHEMA_VERSION:
+        from vial.core.exceptions import SchemaVersionError
+
+        raise SchemaVersionError(actual=actual, expected=EXPECTED_SCHEMA_VERSION)
+
+
 def parse_verification_result(data: dict[str, Any]) -> list[Diagnostic]:
     """
     Parse the top-level VerificationResult dict from the Rust kernel
     and return a flat list of Diagnostic objects.
 
     The list ordering is deterministic: same input always produces same output.
+    Raises SchemaVersionError if ``schema_version`` is present and does not match.
     """
+    _validate_schema_version(data)
     raw_diagnostics = data.get("diagnostics", [])
     return [_parse_diagnostic(d) for d in raw_diagnostics]
 
@@ -86,10 +102,12 @@ def parse_full_report(data: dict[str, Any]) -> VerificationReport:
     """
     Parse the complete VerificationResult into a VerificationReport dataclass.
     Used by the CLI for detailed output.
+    Raises SchemaVersionError if ``schema_version`` is present and does not match.
     """
+    _validate_schema_version(data)
     summary_data = data.get("summary", {})
     return VerificationReport(
-        schema_version=data.get("schema_version", "1"),
+        schema_version=data.get("schema_version", EXPECTED_SCHEMA_VERSION),
         verified_build=data.get("verified_build", False),
         diagnostics=[_parse_diagnostic(d) for d in data.get("diagnostics", [])],
         summary=VerificationSummary(

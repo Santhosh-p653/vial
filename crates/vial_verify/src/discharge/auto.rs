@@ -168,6 +168,7 @@ mod tests {
         MiddlewareIR {
             id: id.to_string(),
             dependencies: deps.iter().map(|s| s.to_string()).collect(),
+            has_call: true,
         }
     }
 
@@ -347,6 +348,22 @@ mod tests {
         assert!(
             matches!(v010.status, ObligationStatus::Proven),
             "V010 should pass when dependency comes before dependent"
+        );
+    }
+
+    #[test]
+    fn middleware_missing_call_fails_v008() {
+        let ir = app(
+            vec![],
+            vec![MiddlewareIR { id: "broken".to_string(), dependencies: vec![], has_call: false }],
+        );
+        let mut set = extract_obligations(&ir);
+        discharge_all(&mut set);
+
+        let v008 = set.iter().find(|o| o.rule_id == "V008").unwrap();
+        assert!(
+            matches!(v008.status, ObligationStatus::Failed(_)),
+            "V008 should fail when middleware lacks __call__"
         );
     }
 

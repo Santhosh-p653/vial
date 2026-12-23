@@ -9,6 +9,26 @@ Public API surface:
 """
 
 from vial.core.application import Vial
+from vial.core.exceptions import (
+    ConfigurationError,
+    HandlerReturnError,
+    KernelUnavailableError,
+    SchemaVersionError,
+    VerificationError,
+    VerificationWarning,
+    VialError,
+    VialWarning,
+)
 
-__all__ = ["Vial"]
+__all__ = [
+    "Vial",
+    "VialError",
+    "VerificationError",
+    "KernelUnavailableError",
+    "SchemaVersionError",
+    "ConfigurationError",
+    "HandlerReturnError",
+    "VialWarning",
+    "VerificationWarning",
+]
 __version__ = "0.1.0"

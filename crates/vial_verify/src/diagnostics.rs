@@ -94,7 +94,7 @@ mod tests {
     use super::*;
     use crate::contracts::extractor::extract_obligations;
     use crate::discharge::discharge_all;
-    use crate::ir::{ApplicationIR, RouteIR, MiddlewareIR};
+    use crate::ir::{ApplicationIR, RouteIR};
 
     fn valid_ir() -> ApplicationIR {
         ApplicationIR {

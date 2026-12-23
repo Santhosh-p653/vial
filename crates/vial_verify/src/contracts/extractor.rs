@@ -1,7 +1,6 @@
 use crate::contracts::obligations::{Obligation, ObligationSet, Severity};
 use crate::contracts::propositions::Prop;
-use crate::ir::{ApplicationIR, RouteIR};
-use crate::ir::route::normalize_path;
+use crate::ir::ApplicationIR;
 
 /// Walk an `ApplicationIR` and emit one `Obligation` per verification contract.
 /// The mapping is fixed and deterministic: same input always produces same obligations.
@@ -129,14 +128,17 @@ pub fn extract_obligations(ir: &ApplicationIR) -> ObligationSet {
             &mw.id,
             Prop::MiddlewareImplementsInterface {
                 middleware_id: mw.id.clone(),
-                has_call: true, // Python bridge sets this from inspect
+                has_call: mw.has_call,
             },
             Severity::Error,
             format!(
-                "Middleware '{}' must implement __call__(request, call_next) -> Response.",
+                "Middleware '{}' must implement a callable __call__(request, call_next) -> Response interface.",
                 mw.id
             ),
-            "Implement the __call__ method with the correct signature.",
+            format!(
+                "Define `async def __call__(self, request, call_next):` on middleware '{}'.",
+                mw.id
+            ),
         ));
 
         // V009 + V010 — per declared dependency
@@ -239,7 +241,7 @@ mod tests {
     #[test]
     fn middleware_no_deps_produces_one_obligation() {
         let mut app = empty_app();
-        app.middleware.push(MiddlewareIR { id: "logger".to_string(), dependencies: vec![] });
+        app.middleware.push(MiddlewareIR { id: "logger".to_string(), dependencies: vec![], has_call: true });
         let set = extract_obligations(&app);
         // V008 only
         assert_eq!(set.len(), 1);
@@ -248,10 +250,11 @@ mod tests {
     #[test]
     fn middleware_one_dep_produces_three_obligations() {
         let mut app = empty_app();
-        app.middleware.push(MiddlewareIR { id: "session".to_string(), dependencies: vec![] });
+        app.middleware.push(MiddlewareIR { id: "session".to_string(), dependencies: vec![], has_call: true });
         app.middleware.push(MiddlewareIR {
             id: "auth".to_string(),
             dependencies: vec!["session".to_string()],
+            has_call: true,
         });
         let set = extract_obligations(&app);
         // session: V008 | auth: V008, V009, V010

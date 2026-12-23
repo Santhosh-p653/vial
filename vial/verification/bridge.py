@@ -11,6 +11,7 @@ failed obligations (correct diagnostics), not false verifications.
 
 from __future__ import annotations
 
+import inspect
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +20,26 @@ if TYPE_CHECKING:
     from vial.core.application import MiddlewareRecord
 
 SCHEMA_VERSION = "1"
+
+
+def _has_middleware_call(instance: Any) -> bool:
+    """
+    Check whether a middleware instance exposes a callable ``__call__``
+    compatible with ``(request, call_next)``.
+
+    This metadata is forwarded to the Rust kernel for rule V008.
+    """
+    call_attr = getattr(instance, "__call__", None)
+    if not callable(call_attr):
+        return False
+    # Plain objects inherit object.__call__? No, instances without __call__
+    # don't have it at all; classes/types are callable too, so verify signature.
+    try:
+        sig = inspect.signature(call_attr)
+        sig.bind(object(), object())
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def _serialize_route(route: "RouteRecord") -> dict[str, Any]:
@@ -38,6 +59,7 @@ def _serialize_middleware(mw: "MiddlewareRecord") -> dict[str, Any]:
     return {
         "id": mw.middleware_id,
         "dependencies": mw.dependencies,
+        "has_call": _has_middleware_call(mw.instance),
     }
 
 
@@ -65,21 +87,29 @@ def run_verification(
     Serialize the application metadata, call the Rust verification kernel,
     and return a list of Diagnostic objects.
 
-    Raises RuntimeError if the vial_verify extension is not installed.
+    Raises KernelUnavailableError (a RuntimeError subclass) if the
+    vial_verify extension is not installed.
+    Raises SchemaVersionError if the kernel rejects or returns a mismatched
+    schema version.
     """
+    from vial.core.exceptions import KernelUnavailableError, SchemaVersionError
+
     try:
         import vial_verify  # type: ignore[import]
 
         if not hasattr(vial_verify, "verify"):
             raise ImportError("vial_verify has no 'verify' (not the compiled extension)")
     except ImportError as exc:
-        raise RuntimeError(
-            "The vial_verify Rust extension is not installed. "
-            "Build it with: maturin develop"
-        ) from exc
+        raise KernelUnavailableError(str(exc) or None) from exc
 
     app_ir_json = build_application_ir(routes, middleware)
-    result_json = vial_verify.verify(app_ir_json)
+    try:
+        result_json = vial_verify.verify(app_ir_json)
+    except ValueError as exc:
+        msg = str(exc)
+        if "schema_version" in msg:
+            raise SchemaVersionError(actual="mismatch", expected=SCHEMA_VERSION, payload="ApplicationIR") from exc
+        raise
     return _parse_result(json.loads(result_json))
 
 

@@ -1,0 +1,280 @@
+# Vial
+
+A lightweight, verification-oriented Python web microframework with a Rust-based proof kernel.
+
+Vial's central invariant:
+
+> **A Vial application either has a machine-checked certificate that its configuration
+> is structurally valid, or it does not start.**
+
+Route conflicts, path/handler parameter mismatches, and middleware ordering violations
+are detected before the server accepts a single request — not discovered during one.
+
+---
+
+## Why Vial
+
+Python web frameworks share a common failure mode: configuration errors surface at
+request time, not at startup. A duplicate route silently shadows the original. A handler
+parameter name that does not match the path parameter raises a `TypeError` on the first
+relevant request. Middleware registered in the wrong order breaks authentication on paths
+that happen to exercise the broken sequence.
+
+These are structural errors. They are fully characterizable from the route registry and
+middleware stack alone. No request is needed to detect them.
+
+Vial treats startup verification as a formal build step. The application metadata is
+serialized and passed to a Rust verification kernel. The kernel generates proof obligations,
+attempts to discharge each one, and either produces a verification certificate or refuses
+to start. The result is explicit: every obligation is labeled **Proven**, **Assumed**,
+or **Failed**.
+
+For a detailed comparison with Flask, FastAPI, Starlette, and Bottle — including what
+Vial borrows and what is genuinely new — see [DESIGN_RATIONALE.md](DESIGN_RATIONALE.md).
+
+---
+
+## Quickstart
+
+```python
+# app.py
+from vial import Vial
+from vial.core.response import JSONResponse
+
+app = Vial()
+
+@app.get("/")
+def index():
+    return JSONResponse({"message": "hello from Vial"})
+
+@app.get("/users/{id}")
+async def get_user(id: str):
+    return JSONResponse({"user_id": id})
+
+app.build()   # verification runs here — raises VerificationError if any check fails
+```
+
+Start the server:
+
+```bash
+vial run app.py
+```
+
+Verify configuration without starting the server:
+
+```bash
+vial check app.py
+```
+
+---
+
+## `vial check` output
+
+```
+Vial Configuration Check
+━━━━━━━━━━━━━━━━━━━━━━━
+
+✓ OBL-V002  method-supported-GET-/users/{id}         Proven
+✓ OBL-V003  path-valid-GET-/users/{id}               Proven
+✓ OBL-V001  route-unique-GET-/users/{id}             Proven
+✓ OBL-V004  path-params-in-handler-GET-/users/{id}   Proven
+~ OBL-V006  handler-callable-GET-/users/{id}         Assumed (callability trusted from metadata)
+✗ OBL-V001  route-unique-GET-/orders/{id}            FAILED
+
+  Rule:        V001 — Duplicate route identity
+  Source:      GET /orders/{id}
+  Description: Duplicate route registration for GET /orders/{id}.
+  Suggestion:  Remove or rename one of the conflicting route handlers.
+
+Summary: 11 obligations — 9 proven, 1 assumed, 1 FAILED
+Build: NOT VERIFIED
+```
+
+---
+
+## Verification Rules
+
+| ID | Scope | Severity | What is checked |
+|----|-------|----------|-----------------|
+| V001 | Route | ERROR | Duplicate route identity (method + path) |
+| V002 | Route | ERROR | Unsupported HTTP method |
+| V003 | Route | ERROR | Invalid path pattern (malformed parameter syntax) |
+| V004 | Route | ERROR | Path parameter declared in path but absent in handler |
+| V005 | Route | WARNING | Handler parameter present but not a declared path param |
+| V006 | Handler | ERROR | Handler is not callable (assumed from metadata) |
+| V007 | Handler | ERROR | Required handler parameter not covered by path or query |
+| V008 | Middleware | ERROR | Middleware does not implement the required interface |
+| V009 | Middleware | ERROR | Middleware dependency declared but not registered |
+| V010 | Middleware | ERROR | Middleware ordering violates declared dependency |
+
+Each rule generates a named proof obligation. The Rust kernel independently validates
+the proof term for each obligation. The application refuses to start if any mandatory
+obligation fails.
+
+---
+
+## Verification Status
+
+| Status | Meaning |
+|--------|---------|
+| **Proven** | Kernel accepted a valid proof term |
+| **Assumed** | Property trusted from Python metadata — explicitly not proven |
+| **Failed** | Kernel rejected the proof term — application will not start |
+
+Properties that require executing Python code (e.g. handler callability) are always
+**Assumed**, never **Proven**. This distinction is surfaced in every verification report
+and documented in the architecture.
+
+---
+
+## Technology Stack
+
+| Concern | Technology |
+|---------|-----------|
+| Public API, decorators, ASGI, CLI | Python 3.11+ |
+| Verification IR, proof kernel, obligations | Rust (stable) |
+| Python↔Rust binding | PyO3 |
+| Build and packaging | Maturin |
+| Serialization across the boundary | JSON |
+| Testing | pytest (Python) + cargo test (Rust) |
+| ASGI server | Uvicorn (external) |
+
+The Rust kernel receives a JSON description of the application, runs the full
+obligation pipeline, and returns structured JSON results. It has no access to
+Python objects and cannot execute application code.
+
+---
+
+## Middleware Dependencies
+
+Vial allows middleware to declare dependencies on other middleware:
+
+```python
+class AuthMiddleware:
+    depends_on = ["session"]
+
+    async def __call__(self, request, call_next):
+        session = request.state.session  # populated by SessionMiddleware
+        ...
+
+class SessionMiddleware:
+    depends_on = []
+
+    async def __call__(self, request, call_next):
+        ...
+
+app.add_middleware(SessionMiddleware, middleware_id="session")
+app.add_middleware(AuthMiddleware, middleware_id="auth")
+```
+
+The verification engine (V009, V010) checks that every declared dependency is
+registered and that the middleware stack ordering respects the dependency graph.
+This is proven at startup, not discovered at runtime.
+
+---
+
+## Project Structure
+
+```
+vial/
+├── vial/                       # Python package
+│   ├── core/
+│   │   ├── application.py      # Vial app class, build(), route decorators
+│   │   ├── routing.py          # RouteRecord, RouteRegistry
+│   │   ├── request.py          # Request abstraction
+│   │   └── response.py         # Response, JSONResponse, TextResponse
+│   ├── verification/
+│   │   ├── bridge.py           # Serialize Python metadata → ApplicationIR JSON
+│   │   └── report.py           # Deserialize Rust JSON → Python Diagnostic list
+│   ├── interfaces/
+│   │   └── asgi.py             # ASGI callable, dispatch, sync bridge
+│   └── cli/
+│       └── commands.py         # vial run / vial check
+│
+└── vial_verify/                # Rust crate — verification kernel
+    └── src/
+        ├── ir/                 # ApplicationIR, RouteIR, MiddlewareIR
+        ├── contracts/          # Prop, Obligation, extractor
+        ├── kernel/             # Trusted proof-checking kernel (~150 lines)
+        ├── discharge/          # Auto-discharger (not trusted)
+        └── diagnostics.rs      # VerificationResult output
+```
+
+---
+
+## Documentation
+
+| Document | Description |
+|----------|-------------|
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Full technical architecture: data model, verification pipeline, proof terms, kernel design, TCB, interface schemas, implementation phases |
+| [DESIGN_RATIONALE.md](DESIGN_RATIONALE.md) | The problem Vial solves, comparison with Flask/FastAPI/Starlette/Bottle, what Vial borrows, what is unique, honest limitations |
+
+---
+
+## Requirements
+
+- Python 3.11+
+- Rust stable (1.75+) — for building the extension
+- [Uvicorn](https://www.uvicorn.org/) — ASGI server
+
+---
+
+## Development
+
+```bash
+# Build the Rust extension and install in editable mode
+pip install maturin
+maturin develop
+
+# Run Python tests
+pytest
+
+# Run Rust tests
+cargo test -p vial_verify
+
+# Check a sample app without starting the server
+vial check examples/app.py
+```
+
+---
+
+## Explicitly Out of Scope (V1)
+
+Vial V1 does not include and will not add:
+
+- ORM or database integration
+- Authentication or authorization
+- Template engine
+- WebSocket support
+- Background task system
+- Caching layer
+- OpenAPI / automatic documentation
+- Plugin or extension system
+- GraphQL
+- WSGI adapter
+
+---
+
+## Trusted Computing Base
+
+The verification guarantee rests on a small, documented set of components:
+
+| Component | Trusted for |
+|-----------|------------|
+| `kernel/checker.rs` (~150 lines) | Correct proof-term/proposition matching |
+| `SUPPORTED_METHODS` constant | Correct enumeration of valid HTTP methods |
+| Rust standard library + serde_json | Correct JSON deserialization |
+| PyO3 | Correct string passing across the Python/Rust boundary |
+| Python `inspect` module | Correctly reporting function parameter names |
+| `bridge.py` (~80 lines) | Correctly serializing Python metadata to IR JSON |
+
+The auto-discharger, extractor, and application layer are outside the TCB.
+Bugs in them produce failed obligations (correct diagnostics), not false verifications.
+
+Full details: [ARCHITECTURE.md §15](ARCHITECTURE.md#15-trusted-computing-base).
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).

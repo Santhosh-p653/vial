@@ -1,0 +1,40 @@
+[build-system]
+requires = ["maturin>=1.4,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "vial"
+version = "0.1.0"
+description = "A lightweight, verification-oriented Python web microframework with a Rust proof kernel"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.11"
+keywords = ["web", "asgi", "framework", "verification"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+    "Framework :: AsyncIO",
+    "License :: OSI Approved :: MIT License",
+]
+dependencies = [
+    "uvicorn>=0.20.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "httpx>=0.24",
+    "anyio>=3.6",
+]
+
+[project.scripts]
+vial = "vial.cli.commands:main"
+
+[tool.maturin]
+manifest-path = "crates/vial_verify/Cargo.toml"
+python-source = "."
+module-name = "vial_verify"
+features = ["pyo3/extension-module"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
